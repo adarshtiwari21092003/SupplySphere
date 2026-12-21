@@ -1,4 +1,4 @@
-# SupplySphere â€” Assessment Status and Evidence Register
+# SupplySphere Ã¢â‚¬â€ Assessment Status and Evidence Register
 
 Last updated: 2026-12-22
 Repository baseline: d977162
