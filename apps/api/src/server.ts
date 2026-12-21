@@ -328,6 +328,58 @@ app.post("/api/v1/work-orders/:id/release",auth,allow(Role.ADMIN,Role.PRODUCTION
     res.status(status).json({error:message});
   }
 });
+app.post("/api/v1/work-orders/:id/consume",auth,allow(Role.ADMIN,Role.PRODUCTION,Role.WAREHOUSE),async(req:AuthRequest,res)=>{
+  const p=z.object({reservationIds:z.array(z.string().min(1)).min(1)}).safeParse(req.body);
+  if(!p.success)return res.status(400).json({error:"At least one reservationId is required"});
+  try {
+    const result=await db.$transaction(async tx=>{
+      const wo=await tx.workOrder.findUnique({where:{id:String(req.params.id)}});
+      if(!wo)throw new Error("WO_NOT_FOUND");
+      if(wo.status!=="RELEASED")throw new Error("WO_NOT_RELEASED");
+
+      const reservations=await tx.materialReservation.findMany({
+        where:{id:{in:p.data.reservationIds},workOrderId:wo.id,status:"RESERVED"}
+      });
+      if(reservations.length!==p.data.reservationIds.length)throw new Error("RESERVATION_INVALID");
+
+      for(const r of reservations){
+        if(!r.warehouseId)throw new Error("WAREHOUSE_REQUIRED");
+        const stock=await tx.warehouseStock.findUnique({
+          where:{itemId_warehouseId:{itemId:r.itemId,warehouseId:r.warehouseId}}
+        });
+        if(!stock || stock.quantity<r.quantity)throw new Error("INSUFFICIENT_STOCK");
+
+        await tx.warehouseStock.update({
+          where:{itemId_warehouseId:{itemId:r.itemId,warehouseId:r.warehouseId}},
+          data:{quantity:{decrement:r.quantity}}
+        });
+        await tx.item.update({
+          where:{id:r.itemId},
+          data:{stock:{decrement:r.quantity}}
+        });
+        await tx.stockLedger.create({
+          data:{itemId:r.itemId,warehouseId:r.warehouseId,quantityDelta:-r.quantity,
+            reason:"WORK_ORDER_CONSUMPTION",reference:wo.id}
+        });
+        await tx.materialReservation.update({
+          where:{id:r.id},data:{status:"CONSUMED"}
+        });
+      }
+      return {workOrderId:wo.id,consumedReservations:reservations.length};
+    },{isolationLevel:"Serializable"});
+    return res.json({data:result});
+  } catch(e:any) {
+    const errors:Record<string,[number,string]>={
+      WO_NOT_FOUND:[404,"Work order not found"],
+      WO_NOT_RELEASED:[409,"Work order must be released before consumption"],
+      RESERVATION_INVALID:[409,"One or more reservations are invalid or already consumed"],
+      WAREHOUSE_REQUIRED:[409,"Reservation has no warehouse"],
+      INSUFFICIENT_STOCK:[409,"Insufficient warehouse stock"]
+    };
+    const [status,message]=errors[e.message]||[409,"Material consumption failed; retry if a concurrent update occurred"];
+    return res.status(status).json({error:message});
+  }
+});
 app.get("/api/v1/work-orders",auth,async(_req,res)=>res.json({data:await db.workOrder.findMany({orderBy:{createdAt:"desc"}})}));
 app.post("/api/v1/work-orders",auth,allow(Role.ADMIN,Role.PRODUCTION),async(req,res)=>{
  const p=z.object({number:z.string().min(3),productSku:z.string().min(2),quantity:z.number().positive(),bomId:z.string().optional()}).safeParse(req.body);
