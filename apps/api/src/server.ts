@@ -1,4 +1,4 @@
-﻿import "dotenv/config";
+import "dotenv/config";
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
@@ -59,9 +59,20 @@ app.post("/api/v1/items/:id/adjust",auth,allow(Role.ADMIN,Role.WAREHOUSE),async(
     const result=await db.$transaction(async tx=>{
       const item=await tx.item.findUnique({where:{id:String(req.params.id)}});
       if(!item)throw new Error("NOT_FOUND");
+      const warehouse=await tx.warehouse.findUnique({where:{id:p.data.warehouseId}});
+      if(!warehouse)throw new Error("WAREHOUSE_NOT_FOUND");
+      const current=await tx.warehouseStock.findUnique({
+        where:{itemId_warehouseId:{itemId:item.id,warehouseId:warehouse.id}}
+      });
+      if((current?.quantity||0)+p.data.quantityDelta<0)throw new Error("INSUFFICIENT_STOCK");
       if(item.stock+p.data.quantityDelta<0)throw new Error("INSUFFICIENT_STOCK");
+      await tx.warehouseStock.upsert({
+        where:{itemId_warehouseId:{itemId:item.id,warehouseId:warehouse.id}},
+        create:{itemId:item.id,warehouseId:warehouse.id,quantity:p.data.quantityDelta},
+        update:{quantity:{increment:p.data.quantityDelta}}
+      });
       const updated=await tx.item.update({where:{id:item.id},data:{stock:{increment:p.data.quantityDelta}}});
-      await tx.stockLedger.create({data:{itemId:item.id,warehouseId:p.data.warehouseId,quantityDelta:p.data.quantityDelta,reason:p.data.reason}});
+      await tx.stockLedger.create({data:{itemId:item.id,warehouseId:warehouse.id,quantityDelta:p.data.quantityDelta,reason:p.data.reason}});
       await tx.auditEvent.create({data:{actorId:(req as AuthRequest).user?.id,action:"STOCK_ADJUSTED",entityType:"Item",entityId:item.id,details:p.data}});
       return updated;
     });
@@ -74,11 +85,231 @@ app.post("/api/v1/purchase-orders",auth,allow(Role.ADMIN,Role.PROCUREMENT),async
  if(!p.success)return res.status(400).json({error:"Invalid purchase order"});
  try{res.status(201).json({data:await db.purchaseOrder.create({data:{number:p.data.number,supplierId:p.data.supplierId,lines:{create:p.data.lines}} ,include:{lines:true,supplier:true}})});}catch{res.status(409).json({error:"Could not create purchase order; verify unique number and supplier"});}
 });
+app.post("/api/v1/purchase-orders/:id/receipts",auth,allow(Role.ADMIN,Role.WAREHOUSE),async(req:AuthRequest,res)=>{
+  const p=z.object({
+    receiptNo:z.string().min(3),
+    idempotencyKey:z.string().min(8),
+    warehouseId:z.string().min(1),
+    lines:z.array(z.object({
+      purchaseLineId:z.string().min(1),
+      quantity:z.number().finite().positive()
+    })).min(1)
+  }).safeParse(req.body);
+
+  if(!p.success)return res.status(400).json({error:"Invalid goods receipt",issues:p.error.issues});
+
+  try {
+    const result=await db.$transaction(async tx=>{
+      const duplicate=await tx.goodsReceipt.findUnique({
+        where:{idempotencyKey:p.data.idempotencyKey}
+      });
+      if(duplicate)throw new Error("DUPLICATE_RECEIPT");
+
+      const po=await tx.purchaseOrder.findUnique({
+        where:{id:String(req.params.id)},
+        include:{lines:true}
+      });
+      if(!po)throw new Error("PO_NOT_FOUND");
+      if(po.status==="CANCELLED" || po.status==="RECEIVED")
+        throw new Error("PO_CLOSED");
+
+      const warehouse=await tx.warehouse.findUnique({
+        where:{id:p.data.warehouseId}
+      });
+      if(!warehouse)throw new Error("WAREHOUSE_NOT_FOUND");
+
+      const seen=new Set<string>();
+      for(const line of p.data.lines){
+        if(seen.has(line.purchaseLineId))throw new Error("DUPLICATE_LINE");
+        seen.add(line.purchaseLineId);
+
+        const ordered=po.lines.find(x=>x.id===line.purchaseLineId);
+        if(!ordered)throw new Error("PO_LINE_NOT_FOUND");
+        if(ordered.received+line.quantity>ordered.quantity)
+          throw new Error("OVER_RECEIPT");
+      }
+
+      const receipt=await tx.goodsReceipt.create({
+        data:{
+          receiptNo:p.data.receiptNo,
+          purchaseOrderId:po.id,
+          idempotencyKey:p.data.idempotencyKey
+        }
+      });
+
+      for(const line of p.data.lines){
+        const ordered=po.lines.find(x=>x.id===line.purchaseLineId)!;
+
+        await tx.purchaseLine.update({
+          where:{id:ordered.id},
+          data:{received:{increment:line.quantity}}
+        });
+
+        await tx.item.update({
+          where:{id:ordered.itemId},
+          data:{stock:{increment:line.quantity}}
+        });
+
+        await tx.warehouseStock.upsert({
+          where:{itemId_warehouseId:{itemId:ordered.itemId,warehouseId:p.data.warehouseId}},
+          create:{itemId:ordered.itemId,warehouseId:p.data.warehouseId,quantity:line.quantity},
+          update:{quantity:{increment:line.quantity}}
+        });
+
+        await tx.stockLedger.create({
+          data:{
+            itemId:ordered.itemId,
+            warehouseId:p.data.warehouseId,
+            quantityDelta:line.quantity,
+            reason:"GOODS_RECEIPT",
+            reference:receipt.id
+          }
+        });
+      }
+
+      const refreshed=await tx.purchaseLine.findMany({
+        where:{purchaseOrderId:po.id}
+      });
+      const fullyReceived=refreshed.every(x=>x.received>=x.quantity);
+      const anyReceived=refreshed.some(x=>x.received>0);
+
+      await tx.purchaseOrder.update({
+        where:{id:po.id},
+        data:{status:fullyReceived?"RECEIVED":anyReceived?"PART_RECEIVED":po.status}
+      });
+
+      await tx.auditEvent.create({
+        data:{
+          actorId:req.user!.id,
+          action:"GOODS_RECEIVED",
+          entityType:"PurchaseOrder",
+          entityId:po.id,
+          details:{
+            receiptId:receipt.id,
+            warehouseId:p.data.warehouseId,
+            lines:p.data.lines
+          }
+        }
+      });
+
+      return receipt;
+    });
+
+    res.status(201).json({data:result});
+  } catch(e:any) {
+    const errors:Record<string,[number,string]>={
+      DUPLICATE_RECEIPT:[409,"Receipt already processed"],
+      PO_NOT_FOUND:[404,"Purchase order not found"],
+      PO_CLOSED:[409,"Purchase order is closed"],
+      WAREHOUSE_NOT_FOUND:[404,"Warehouse not found"],
+      PO_LINE_NOT_FOUND:[400,"Purchase order line not found"],
+      DUPLICATE_LINE:[400,"Duplicate purchase order line"],
+      OVER_RECEIPT:[409,"Received quantity exceeds ordered quantity"]
+    };
+    const [status,message]=errors[e.message]||[400,"Goods receipt failed"];
+    res.status(status).json({error:message});
+  }
+});
 app.get("/api/v1/boms",auth,async(_req,res)=>res.json({data:await db.bom.findMany()}));
 app.post("/api/v1/boms",auth,allow(Role.ADMIN,Role.PRODUCTION),async(req,res)=>{
  const p=z.object({code:z.string().min(2),productSku:z.string().min(2),version:z.number().int().positive(),components:z.array(z.object({itemId:z.string(),quantity:z.number().positive()})).min(1)}).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Invalid BOM"});
  try{res.status(201).json({data:await db.bom.create({data:{...p.data,components:p.data.components}})});}catch{res.status(409).json({error:"BOM code already exists"});}
+});
+app.post("/api/v1/work-orders/:id/release",auth,allow(Role.ADMIN,Role.PRODUCTION,Role.WAREHOUSE),async(req:AuthRequest,res)=>{
+  const p=z.object({warehouseId:z.string().min(1)}).safeParse(req.body);
+  if(!p.success)return res.status(400).json({error:"A valid warehouseId is required"});
+  try {
+    const result=await db.$transaction(async tx=>{
+      const warehouse=await tx.warehouse.findUnique({where:{id:p.data.warehouseId}});
+      if(!warehouse)throw new Error("WAREHOUSE_NOT_FOUND");
+      const wo=await tx.workOrder.findUnique({
+        where:{id:String(req.params.id)}
+      });
+      if(!wo)throw new Error("WO_NOT_FOUND");
+      if(wo.status!=="PLANNED")throw new Error("WO_NOT_PLANNED");
+      if(!wo.bomId)throw new Error("BOM_REQUIRED");
+
+      const bom=await tx.bom.findUnique({where:{id:wo.bomId}});
+      if(!bom || !Array.isArray(bom.components) || bom.components.length===0)
+        throw new Error("INVALID_BOM");
+
+      const requirements=new Map<string,number>();
+
+      for(const component of bom.components as any[]){
+        if(
+          !component ||
+          typeof component.itemId!=="string" ||
+          typeof component.quantity!=="number" ||
+          !Number.isFinite(component.quantity) ||
+          component.quantity<=0
+        )throw new Error("INVALID_BOM");
+
+        requirements.set(
+          component.itemId,
+          (requirements.get(component.itemId)||0)+component.quantity*wo.quantity
+        );
+      }
+
+      const reservations=[];
+      for(const [itemId,quantity] of requirements){
+        const item=await tx.item.findUnique({where:{id:itemId}});
+        if(!item)throw new Error("ITEM_NOT_FOUND");
+
+        const warehouseStock=await tx.warehouseStock.findUnique({
+          where:{itemId_warehouseId:{itemId,warehouseId:warehouse.id}}
+        });
+        const existing=await tx.materialReservation.findMany({
+          where:{itemId,warehouseId:warehouse.id,status:"RESERVED"}
+        });
+        const reserved=existing.reduce((sum,r)=>sum+r.quantity,0);
+        const available=(warehouseStock?.quantity||0)-reserved;
+
+        if(available<quantity)throw new Error("INSUFFICIENT_MATERIAL");
+
+        reservations.push(await tx.materialReservation.create({
+          data:{
+            workOrderId:wo.id,
+            itemId,
+            warehouseId:warehouse.id,
+            quantity,
+            status:"RESERVED"
+          }
+        }));
+      }
+
+      const updated=await tx.workOrder.update({
+        where:{id:wo.id},
+        data:{status:"RELEASED"}
+      });
+
+      await tx.auditEvent.create({
+        data:{
+          actorId:req.user!.id,
+          action:"WORK_ORDER_RELEASED",
+          entityType:"WorkOrder",
+          entityId:wo.id,
+          details:{reservations:reservations.map(r=>({id:r.id,itemId:r.itemId,quantity:r.quantity}))}
+        }
+      });
+
+      return {workOrder:updated,reservations};
+    },{isolationLevel:"Serializable"});
+
+    res.json({data:result});
+  } catch(e:any) {
+    const errors:Record<string,[number,string]>={
+      WO_NOT_FOUND:[404,"Work order not found"],
+      WO_NOT_PLANNED:[409,"Work order is not in PLANNED status"],
+      BOM_REQUIRED:[400,"Work order requires a BOM"],
+      INVALID_BOM:[400,"BOM components are invalid"],
+      ITEM_NOT_FOUND:[404,"BOM item not found"],
+      WAREHOUSE_NOT_FOUND:[404,"Warehouse not found"],
+      INSUFFICIENT_MATERIAL:[409,"Insufficient available material"]
+    };
+    const [status,message]=errors[e.message]||[409,"Work order release failed; retry if a concurrent update occurred"];
+    res.status(status).json({error:message});
+  }
 });
 app.get("/api/v1/work-orders",auth,async(_req,res)=>res.json({data:await db.workOrder.findMany({orderBy:{createdAt:"desc"}})}));
 app.post("/api/v1/work-orders",auth,allow(Role.ADMIN,Role.PRODUCTION),async(req,res)=>{
@@ -101,4 +332,3 @@ app.post("/api/v1/dispatches",auth,allow(Role.ADMIN,Role.WAREHOUSE,Role.FINANCE)
 app.use((err:any,_req:express.Request,res:express.Response,_next:express.NextFunction)=>{res.status(500).json({error:"Unexpected server error"});});
 const port=Number(process.env.API_PORT||4000);
 app.listen(port,()=>console.log(`SupplySphere API listening on ${port}`));
-
