@@ -34,3 +34,31 @@ describe("SupplySphere API contracts", () => {
     expect(source).toContain("INSUFFICIENT_MATERIAL");
   });
 });
+
+describe("SupplySphere manufacturing route coverage", () => {
+  const source = readFileSync("src/server.ts", "utf8");
+
+  it("exposes procurement and inventory routes", () => {
+    expect(source).toContain('app.get("/api/v1/suppliers"');
+    expect(source).toContain('app.get("/api/v1/items"');
+    expect(source).toContain('app.post("/api/v1/items/:id/adjust"');
+  });
+
+  it("exposes purchase order and goods receipt routes", () => {
+    expect(source).toContain('app.get("/api/v1/purchase-orders"');
+    expect(source).toContain('app.post("/api/v1/purchase-orders/:id/receipts"');
+    expect(source).toContain("GOODS_RECEIPT");
+  });
+
+  it("exposes production, quality and dispatch routes", () => {
+    expect(source).toContain('app.post("/api/v1/work-orders/:id/release"');
+    expect(source).toContain('app.get("/api/v1/quality"');
+    expect(source).toContain('app.post("/api/v1/dispatches"');
+  });
+
+  it("checks warehouse-specific material reservation", () => {
+    expect(source).toContain("warehouseId:warehouse.id");
+    expect(source).toContain("INSUFFICIENT_MATERIAL");
+    expect(source).toContain("warehouseStock");
+  });
+});
