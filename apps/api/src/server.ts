@@ -54,6 +54,15 @@ app.post("/api/v1/auth/login",async(req,res)=>{
 });
 app.get("/api/v1/me",auth,async(req:AuthRequest,res)=>{const u=await db.user.findUnique({where:{id:req.user!.id},select:{id:true,name:true,email:true,role:true}});res.json({data:u});});
 
+app.get("/api/v1/integrations/status", auth, async (_req, res) => {
+  const integrations = [
+    { name: "Stripe", category: "payments", configured: Boolean(process.env.STRIPE_SECRET_KEY), status: process.env.STRIPE_SECRET_KEY ? "configured" : "not_configured" },
+    { name: "Razorpay", category: "payments", configured: Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET), status: process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET ? "configured" : "not_configured" },
+    { name: "S3-compatible storage", category: "documents", configured: Boolean(process.env.S3_BUCKET && process.env.S3_REGION && process.env.S3_ACCESS_KEY_ID && process.env.S3_SECRET_ACCESS_KEY), status: process.env.S3_BUCKET && process.env.S3_REGION && process.env.S3_ACCESS_KEY_ID && process.env.S3_SECRET_ACCESS_KEY ? "configured" : "not_configured" },
+    { name: "Webhook signing", category: "events", configured: Boolean(process.env.WEBHOOK_SECRET), status: process.env.WEBHOOK_SECRET ? "configured" : "not_configured" }
+  ];
+  res.json({ data: { integrations, configured: integrations.filter(x => x.configured).length, total: integrations.length, note: "Configuration checks only; live connectivity and webhook delivery are not verified." } });
+});
 app.get("/api/v1/dashboard",auth,async(_req,res)=>{
   const [suppliers,items,orders,workOrders,quality,dispatches]=await Promise.all([
     db.supplier.count(),db.item.count(),db.purchaseOrder.count(),db.workOrder.count(),
