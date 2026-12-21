@@ -396,58 +396,33 @@ app.get("/api/v1/dispatches",auth,async(_req,res)=>res.json({data:await db.dispa
 app.post("/api/v1/dispatches",auth,allow(Role.ADMIN,Role.WAREHOUSE,Role.FINANCE),async(req,res)=>{
  const p=z.object({dispatchNo:z.string().min(3),batchId:z.string(),destination:z.string().min(3)}).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Invalid dispatch"});
- try{res.status(201).json({data:await db.dispatch.create({data:p.data})});}catch{res.status(409).json({error:"Dispatch number already exists"});}
-});
-
-// Complete a work order and record its production batch atomically.
-app.post("/api/v1/work-orders/:id/complete",auth,allow(Role.ADMIN,Role.PRODUCTION),async(req,res)=>{
- const p=z.object({
-   batchNo:z.string().min(3).max(80),
-   producedQty:z.number().positive()
- }).safeParse(req.body);
- if(!p.success)return res.status(400).json({error:"Invalid production batch"});
  try{
-   const result=await db.$transaction(async tx=>{
-     const id=String(req.params.id);
-     const wo=await tx.workOrder.findUnique({where:{id}});
-     if(!wo)throw new Error("WO_NOT_FOUND");
-     if(!["RELEASED","IN_PROGRESS"].includes(wo.status))throw new Error("WO_NOT_ACTIVE");
-
-     const reservations=await tx.materialReservation.findMany({where:{workOrderId:id}});
-     if(!reservations.length || reservations.some(r=>r.status!=="CONSUMED"))
-       throw new Error("MATERIALS_NOT_CONSUMED");
-
-     const batches=await tx.productionBatch.findMany({where:{workOrderId:id}});
-     const total=batches.reduce((sum,b)=>sum+b.producedQty,0)+p.data.producedQty;
-     if(total>wo.quantity)throw new Error("PRODUCTION_EXCEEDS_PLAN");
-
-     const batch=await tx.productionBatch.create({
-       data:{batchNo:p.data.batchNo,workOrderId:id,producedQty:p.data.producedQty}
-     });
-     const updated=await tx.workOrder.update({
-       where:{id},data:{status:"COMPLETED"}
-     });
-     await tx.auditEvent.create({
-       data:{
-         actorId:(req as AuthRequest).user!.id,
-         action:"WORK_ORDER_COMPLETED",
-         entityType:"WorkOrder",
-         entityId:id,
-         details:{batchNo:batch.batchNo,producedQty:batch.producedQty}
-       }
-     });
-     return {workOrder:updated,batch};
-   },{isolationLevel:"Serializable"});
-   return res.status(201).json({data:result});
+  const result=await db.$transaction(async tx=>{
+   const batch=await tx.productionBatch.findUnique({where:{id:p.data.batchId}});
+   if(!batch)throw new Error("BATCH_NOT_FOUND");
+   const inspection=await tx.qualityInspection.findFirst({
+    where:{batchId:batch.id},orderBy:{inspectedAt:"desc"}
+   });
+   if(!inspection || inspection.status!=="PASSED")throw new Error("QUALITY_NOT_PASSED");
+   const existing=await tx.dispatch.findFirst({where:{batchId:batch.id}});
+   if(existing)throw new Error("BATCH_ALREADY_DISPATCHED");
+   const dispatch=await tx.dispatch.create({data:p.data});
+   await tx.auditEvent.create({data:{
+    actorId:(req as AuthRequest).user!.id,
+    action:"BATCH_DISPATCHED",entityType:"Dispatch",entityId:dispatch.id,
+    details:{batchId:batch.id,destination:p.data.destination}
+   }});
+   return dispatch;
+  },{isolationLevel:"Serializable"});
+  return res.status(201).json({data:result});
  }catch(e:any){
-   const errors:Record<string,[number,string]>={
-     WO_NOT_FOUND:[404,"Work order not found"],
-     WO_NOT_ACTIVE:[409,"Work order is not active"],
-     MATERIALS_NOT_CONSUMED:[409,"All reserved materials must be consumed first"],
-     PRODUCTION_EXCEEDS_PLAN:[409,"Produced quantity exceeds planned quantity"]
-   };
-   const [status,message]=errors[e.message]||[409,"Completion failed; check batch number and retry"];
-   return res.status(status).json({error:message});
+  const errors:Record<string,[number,string]>={
+   BATCH_NOT_FOUND:[404,"Production batch not found"],
+   QUALITY_NOT_PASSED:[409,"Latest quality inspection must be PASSED before dispatch"],
+   BATCH_ALREADY_DISPATCHED:[409,"Production batch already dispatched"]
+  };
+  const [status,message]=errors[e.message]||[409,"Dispatch could not be created; check dispatch number"];
+  return res.status(status).json({error:message});
  }
 });
 app.use((err:any,_req:express.Request,res:express.Response,_next:express.NextFunction)=>{res.status(500).json({error:"Unexpected server error"});});
