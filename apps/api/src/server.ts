@@ -435,5 +435,9 @@ app.post("/api/v1/dispatches",auth,allow(Role.ADMIN,Role.WAREHOUSE,Role.FINANCE)
  }
 });
 app.use((err:any,_req:express.Request,res:express.Response,_next:express.NextFunction)=>{res.status(500).json({error:"Unexpected server error"});});
-const port=Number(process.env.API_PORT||4000);
-app.listen(port,()=>console.log(`SupplySphere API listening on ${port}`));
+if (process.env.VERCEL !== "1") {
+  const port = Number(process.env.PORT || process.env.API_PORT || 4000);
+  app.listen(port, () => console.log(`SupplySphere API listening on ${port}`));
+}
+
+export default app;
