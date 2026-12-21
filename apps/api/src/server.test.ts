@@ -1,4 +1,4 @@
-﻿import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 
 const source = readFileSync("src/server.ts", "utf8");
@@ -60,5 +60,28 @@ describe("SupplySphere manufacturing route coverage", () => {
     expect(source).toContain("warehouseId:warehouse.id");
     expect(source).toContain("INSUFFICIENT_MATERIAL");
     expect(source).toContain("warehouseStock");
+  });
+});
+describe("SupplySphere authorization contracts", () => {
+  it("requires authentication for protected API routes", () => {
+    expect(source).toContain('if (!token) return res.status(401)');
+    expect(source).toContain('app.get("/api/v1/me",auth');
+  });
+
+  it("restricts supplier creation to ADMIN and PROCUREMENT", () => {
+    expect(source).toContain('allow(Role.ADMIN,Role.PROCUREMENT)');
+  });
+
+  it("restricts stock adjustments to ADMIN and WAREHOUSE", () => {
+    expect(source).toContain('allow(Role.ADMIN,Role.WAREHOUSE)');
+  });
+
+  it("rejects requests with insufficient permissions", () => {
+    expect(source).toContain('res.status(403).json({error:"Insufficient permissions"})');
+  });
+
+  it("validates JWT algorithm and role claims", () => {
+    expect(source).toContain('algorithms: ["HS256"]');
+    expect(source).toContain('Object.values(Role).includes(payload.role as Role)');
   });
 });
