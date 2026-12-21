@@ -21,6 +21,11 @@ jobs:
       - run: cd apps/api && npm install
       - run: cd apps/api && npx prisma generate
       - run: cd apps/api && npm run build
+      - run: cd apps/api && npm test
+      - name: Validate Prisma schema
+        run: cd apps/api && npx prisma validate
+        env:
+          DATABASE_URL: postgresql://test:test@localhost:5432/supplysphere
   web-build:
     runs-on: ubuntu-latest
     steps:
