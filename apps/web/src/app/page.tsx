@@ -1,66 +1,214 @@
 "use client";
-import {useEffect,useMemo,useState} from "react";
-import {Activity,Boxes,Factory,Truck,ClipboardCheck,PackageSearch,ShoppingCart,Users,ChartNoAxesCombined,Settings,Search,Bell,ChevronDown,ArrowUpRight,ArrowDownRight,Plus,Filter,Download,Menu,CheckCircle2,Clock3,AlertTriangle,Layers3,Warehouse,RefreshCw} from "lucide-react";
 
-const nav=[["Overview",ChartNoAxesCombined],["Procurement",ShoppingCart],["Suppliers",Users],["Inventory",Boxes],["Warehouses",Warehouse],["Production",Factory],["Quality",ClipboardCheck],["Dispatch",Truck],["Analytics",Activity]] as const;
-const demoMetrics=[{label:"Inventory value",value:"$2.48M",delta:"+8.2%",up:true,icon:Boxes},{label:"Open purchase orders",value:"128",delta:"+12 this week",up:true,icon:ShoppingCart},{label:"Active work orders",value:"46",delta:"-3.1%",up:false,icon:Factory},{label:"Quality pass rate",value:"98.6%",delta:"+1.4%",up:true,icon:ClipboardCheck}];
-const rows=[["PO-2025-0148","Apex Industrial Components","Raw steel sheets","1,200 kg","In transit","blue"],["PO-2025-0147","Northstar Fasteners","Hex bolts M8","8,000 pcs","Awaiting receipt","amber"],["PO-2025-0146","Precision Polymers Ltd.","ABS resin pellets","2,500 kg","Approved","green"],["PO-2025-0145","Metro Electrical Supply","Copper wire coils","600 kg","Delayed","red"]];
-const jobs=[["WO-00842","Industrial Pump Housing","72%","In production","blue"],["WO-00841","Valve Assembly V3","100%","Quality check","amber"],["WO-00840","Drive Coupling Set","34%","In production","blue"]];
-const colors:any={blue:"bg-blue-50 text-blue-700",amber:"bg-amber-50 text-amber-700",green:"bg-emerald-50 text-emerald-700",red:"bg-rose-50 text-rose-700"};
-export default function Home(){
- const [active,setActive]=useState("Overview"); const [search,setSearch]=useState(""); const [api,setApi]=useState<any>(null); const [menu,setMenu]=useState(false); const [dashboard,setDashboard]=useState<any>(null); const [records,setRecords]=useState<any[]>([]); const [error,setError]=useState("");
- useEffect(()=>{
-  const base=process.env.NEXT_PUBLIC_API_URL||"http://localhost:4000";
-  const token=localStorage.getItem("supplysphere_token")||localStorage.getItem("token");
-  fetch(base+"/health").then(r=>r.json()).then(setApi).catch(()=>setApi({status:"offline"}));
-  if(!token){setError("Login required to load live operational data.");return;}
-  const headers={Authorization:`Bearer ${token}`};
-  Promise.all([
-    fetch(base+"/api/v1/dashboard",{headers}),
-    fetch(base+"/api/v1/suppliers",{headers}),
-    fetch(base+"/api/v1/items",{headers}),
-    fetch(base+"/api/v1/purchase-orders",{headers}),
-    fetch(base+"/api/v1/work-orders",{headers}),
-    fetch(base+"/api/v1/quality",{headers}),
-    fetch(base+"/api/v1/dispatches",{headers})
-  ]).then(async responses=>{
-    if(responses.some(r=>r.status===401||r.status===403))throw new Error("Session expired or access denied. Please login again.");
-    if(responses.some(r=>!r.ok))throw new Error("Some operational endpoints are unavailable.");
-    const data=await Promise.all(responses.map(r=>r.json()));
-    setDashboard(data[0].data);
-    const index=["Suppliers","Inventory","Procurement","Production","Quality","Dispatch"];
-    const selected=index.indexOf(active);
-    setRecords(selected>=0?(data[selected+1].data||[]):[]);
-  }).catch(e=>setError(e.message||"Unable to load live data."));
-},[active]);
- const filtered=useMemo(()=>rows.filter(r=>r.join(" ").toLowerCase().includes(search.toLowerCase())),[search]);
- return <div className="min-h-screen flex">
-  <aside className={`${menu?"block":"hidden"} lg:block w-64 shrink-0 bg-[#101b32] text-white min-h-screen px-5 py-6`}>
-   <div className="flex items-center gap-3 mb-10"><div className="w-10 h-10 rounded-xl bg-blue-500 flex items-center justify-center shadow-lg shadow-blue-500/30"><Layers3 size={22}/></div><div><div className="font-bold tracking-wide text-lg">SupplySphere</div><div className="text-[10px] text-slate-400 tracking-[.2em]">OPERATIONS CLOUD</div></div></div>
-   <div className="text-[10px] font-bold tracking-[.18em] text-slate-500 mb-3">WORKSPACE</div>
-   <nav className="space-y-1">{nav.map(([name,Icon])=><button key={name} onClick={()=>{setActive(name);setMenu(false)}} className={`w-full flex items-center gap-3 px-3 py-3 rounded-xl text-sm transition ${active===name?"bg-blue-600 text-white shadow-lg shadow-blue-950/30":"text-slate-400 hover:bg-white/5 hover:text-white"}`}><Icon size={17}/>{name}{name==="Quality"&&<span className="ml-auto rounded-full bg-amber-400/20 text-amber-300 px-2 py-0.5 text-[10px]">6</span>}</button>)}</nav>
-   <div className="mt-10 p-4 rounded-2xl bg-gradient-to-br from-blue-600/30 to-indigo-500/10 border border-blue-400/10"><div className="text-xs text-blue-200 mb-2">PLANT UTILIZATION</div><div className="text-2xl font-bold">84.6%</div><div className="mt-3 h-1.5 bg-slate-700 rounded-full overflow-hidden"><div className="w-[85%] h-full bg-blue-400 rounded-full"/></div><div className="text-[10px] text-slate-400 mt-2">+4.2% from last month</div></div>
-   <div className="absolute bottom-6 text-xs text-slate-500">SupplySphere v1.0 Â· Manufacturing</div>
-  </aside>
-  <main className="flex-1 min-w-0">
-   <header className="h-[76px] bg-white border-b border-slate-200 flex items-center justify-between px-5 lg:px-9 sticky top-0 z-20">
-    <div className="flex items-center gap-3"><button className="lg:hidden" onClick={()=>setMenu(!menu)}><Menu/></button><div><div className="text-xs text-slate-400">Workspace / {active}</div><h1 className="font-bold text-xl text-slate-800">{active==="Overview"?"Operations overview":active}</h1></div></div>
-    <div className="flex items-center gap-4"><div className="hidden md:flex items-center bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 w-64"><Search size={16} className="text-slate-400"/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search orders, items..." className="bg-transparent outline-none text-xs ml-2 w-full"/></div><button className="relative p-2 rounded-xl hover:bg-slate-100"><Bell size={19}/><span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-rose-500"/></button><div className="flex items-center gap-2 border-l pl-4"><div className="w-9 h-9 rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 text-white flex items-center justify-center text-xs font-bold">AT</div><div className="hidden sm:block"><div className="text-xs font-semibold">Adarsh Tiwari</div><div className="text-[10px] text-slate-400">Operations Admin</div></div><ChevronDown size={14} className="text-slate-400"/></div></div>
-   </header>
-   <div className="p-5 lg:p-9 max-w-[1500px] mx-auto">
-    <div className="flex flex-wrap justify-between items-end gap-3 mb-7"><div><div className="text-sm text-slate-500">Monday, 22 December 2026</div><h2 className="text-2xl lg:text-3xl font-bold mt-1 tracking-tight">Good morning, Adarsh <span>ðŸ‘‹</span></h2><p className="text-sm text-slate-500 mt-1">Here&apos;s what&apos;s happening across your supply chain today.</p></div><div className="flex gap-2"><button className="bg-white border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2 hover:bg-slate-50"><Download size={15}/> Export report</button><button className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2 shadow-lg shadow-blue-600/20"><Plus size={16}/> Create order</button></div></div>
-    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">{(dashboard?[{label:"Suppliers",value:dashboard.suppliers},{label:"Inventory items",value:dashboard.items},{label:"Purchase orders",value:dashboard.purchaseOrders},{label:"Work orders",value:dashboard.workOrders}]:[]).map((m:any)=><div key={m.label} className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm hover:shadow-md transition"><div className="flex justify-between items-start"><div className="text-xs font-medium text-slate-500">{m.label}</div><div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center"><m.icon size={18}/></div></div><div className="text-2xl font-bold mt-3 text-slate-800">{m.value}</div><div className={`text-[11px] mt-2 flex items-center gap-1 ${m.up?"text-emerald-600":"text-rose-600"}`}><span className="text-slate-400">Live database count</span></div></div>)}</div>
-    <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 mb-6">
-     <section className="xl:col-span-2 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm"><div className="flex justify-between items-center mb-5"><div><h3 className="font-bold text-sm">Supply chain performance</h3><p className="text-[11px] text-slate-400 mt-1">Procurement and production overview</p></div><button className="text-xs text-blue-600 font-semibold flex items-center gap-1">View analytics <ArrowUpRight size={14}/></button></div><div className="grid grid-cols-3 gap-3 mb-5">{[["On-time delivery","94.2%","+2.8%"],["Order fulfillment","89.7%","+1.6%"],["Production yield","97.3%","+0.9%"]].map(x=><div className="bg-slate-50 rounded-xl p-3" key={x[0]}><div className="text-[10px] text-slate-500">{x[0]}</div><div className="font-bold text-xl mt-1">{x[1]}</div><div className="text-[10px] text-emerald-600 mt-1">{x[2]} this month</div></div>)}</div><div className="h-40 flex items-end gap-3 px-2">{[38,55,47,68,60,78,70,92,76,84,68,96].map((v,i)=><div key={i} className="flex-1 flex flex-col justify-end items-center gap-2 h-full"><div className="w-full max-w-9 rounded-t-md bg-gradient-to-t from-blue-600 to-sky-400 hover:opacity-80 transition" style={{height:`${v}%`}}/><span className="text-[9px] text-slate-400">{["J","F","M","A","M","J","J","A","S","O","N","D"][i]}</span></div>)}</div></section>
-     <section className="bg-[#14213b] rounded-2xl p-5 text-white shadow-sm"><div className="flex justify-between"><div><h3 className="font-bold text-sm">Material health</h3><p className="text-[11px] text-slate-400 mt-1">Stock level monitoring</p></div><PackageSearch className="text-blue-300" size={20}/></div><div className="mt-7"><div className="flex justify-between text-xs mb-2"><span className="text-slate-300">Healthy stock</span><b>78%</b></div><div className="h-2 bg-slate-700 rounded-full"><div className="h-full w-[78%] bg-emerald-400 rounded-full"/></div></div><div className="mt-5"><div className="flex justify-between text-xs mb-2"><span className="text-slate-300">Reorder required</span><b>16%</b></div><div className="h-2 bg-slate-700 rounded-full"><div className="h-full w-[16%] bg-amber-400 rounded-full"/></div></div><div className="mt-5"><div className="flex justify-between text-xs mb-2"><span className="text-slate-300">Critical shortage</span><b>6%</b></div><div className="h-2 bg-slate-700 rounded-full"><div className="h-full w-[6%] bg-rose-400 rounded-full"/></div></div><div className="border-t border-white/10 mt-6 pt-4 flex justify-between items-center"><span className="text-xs text-slate-400">Inventory status</span><span className="text-xs text-emerald-300 flex items-center gap-1"><CheckCircle2 size={13}/> Stable</span></div></section>
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Activity, Boxes, Factory, Truck, ClipboardCheck, ShoppingCart,
+  Users, ChartNoAxesCombined, Warehouse, RefreshCw, Search,
+  Menu, AlertCircle, Database, Package
+} from "lucide-react";
+
+const nav = [
+  ["Overview", ChartNoAxesCombined],
+  ["Procurement", ShoppingCart],
+  ["Suppliers", Users],
+  ["Inventory", Boxes],
+  ["Warehouses", Warehouse],
+  ["Production", Factory],
+  ["Quality", ClipboardCheck],
+  ["Dispatch", Truck],
+  ["Analytics", Activity]
+] as const;
+
+const endpoints: Record<string, string> = {
+  Procurement: "/api/v1/purchase-orders",
+  Suppliers: "/api/v1/suppliers",
+  Inventory: "/api/v1/items",
+  Production: "/api/v1/work-orders",
+  Quality: "/api/v1/quality",
+  Dispatch: "/api/v1/dispatches"
+};
+
+type RecordRow = Record<string, unknown>;
+
+export default function Home() {
+  const [active, setActive] = useState("Overview");
+  const [search, setSearch] = useState("");
+  const [menu, setMenu] = useState(false);
+  const [dashboard, setDashboard] = useState<RecordRow | null>(null);
+  const [records, setRecords] = useState<RecordRow[]>([]);
+  const [health, setHealth] = useState("Checking");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [token, setToken] = useState("");
+
+  const base = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000").replace(/\/$/, "");
+
+  const load = useCallback(async () => {
+    const savedToken = localStorage.getItem("supplysphere_token") || localStorage.getItem("token") || "";
+    setToken(savedToken);
+    setLoading(true);
+    setError("");
+
+    try {
+      const healthResponse = await fetch(`${base}/health`);
+      setHealth(healthResponse.ok ? "Connected" : "Unavailable");
+    } catch {
+      setHealth("Offline");
+    }
+
+    if (!savedToken) {
+      setDashboard(null);
+      setRecords([]);
+      setError("Login required. Sign in to view live operational data.");
+      setLoading(false);
+      return;
+    }
+
+    const headers = { Authorization: `Bearer ${savedToken}` };
+
+    try {
+      if (active === "Overview" || active === "Analytics") {
+        const response = await fetch(`${base}/api/v1/dashboard`, { headers });
+        if (!response.ok) throw new Error(response.status === 401 || response.status === 403 ? "Session expired or access denied." : "Dashboard endpoint unavailable.");
+        const result = await response.json();
+        setDashboard(result.data || {});
+        setRecords([]);
+      } else {
+        const endpoint = endpoints[active];
+        if (!endpoint) {
+          setRecords([]);
+          setError("No API endpoint is currently available for this module.");
+        } else {
+          const response = await fetch(`${base}${endpoint}`, { headers });
+          if (!response.ok) throw new Error(response.status === 401 || response.status === 403 ? "Session expired or access denied." : `${active} endpoint returned ${response.status}.`);
+          const result = await response.json();
+          setRecords(Array.isArray(result.data) ? result.data : []);
+        }
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to load live data.");
+      setRecords([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [active, base]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const filtered = useMemo(() => records.filter(row =>
+    JSON.stringify(row).toLowerCase().includes(search.toLowerCase())
+  ), [records, search]);
+
+  const metrics = [
+    ["Suppliers", dashboard?.suppliers, Users],
+    ["Inventory items", dashboard?.items, Boxes],
+    ["Purchase orders", dashboard?.purchaseOrders, ShoppingCart],
+    ["Work orders", dashboard?.workOrders, Factory]
+  ] as const;
+
+  const format = (value: unknown) => {
+    if (value === null || value === undefined) return "—";
+    if (typeof value === "object") return JSON.stringify(value);
+    return String(value);
+  };
+
+  return (
+    <div className="min-h-screen flex bg-slate-50 text-slate-800">
+      <aside className={`${menu ? "block" : "hidden"} lg:block w-64 shrink-0 bg-[#101b32] text-white min-h-screen px-5 py-6`}>
+        <div className="flex items-center gap-3 mb-10">
+          <div className="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center"><Package size={22}/></div>
+          <div><div className="font-bold text-lg">SupplySphere</div><div className="text-[10px] text-slate-400 tracking-widest">OPERATIONS CLOUD</div></div>
+        </div>
+        <div className="text-[10px] font-bold tracking-widest text-slate-500 mb-3">WORKSPACE</div>
+        <nav className="space-y-1">
+          {nav.map(([name, Icon]) => (
+            <button key={name} onClick={() => { setActive(name); setMenu(false); setSearch(""); }}
+              className={`w-full flex items-center gap-3 px-3 py-3 rounded-xl text-sm ${active === name ? "bg-blue-600 text-white" : "text-slate-400 hover:bg-white/5 hover:text-white"}`}>
+              <Icon size={17}/>{name}
+            </button>
+          ))}
+        </nav>
+        <div className="mt-10 rounded-xl border border-white/10 p-4">
+          <div className="text-xs text-slate-400">API STATUS</div>
+          <div className="mt-2 flex items-center gap-2 text-sm"><span className={`w-2 h-2 rounded-full ${health === "Connected" ? "bg-emerald-400" : "bg-amber-400"}`}/>{health}</div>
+        </div>
+        <div className="absolute bottom-6 text-xs text-slate-500">SupplySphere · Manufacturing</div>
+      </aside>
+
+      <main className="flex-1 min-w-0">
+        <header className="h-[76px] bg-white border-b border-slate-200 flex items-center justify-between px-5 lg:px-9 sticky top-0 z-20">
+          <div className="flex items-center gap-3">
+            <button className="lg:hidden" onClick={() => setMenu(!menu)}><Menu/></button>
+            <div><div className="text-xs text-slate-400">Workspace / {active}</div><h1 className="font-bold text-xl">{active === "Overview" ? "Operations overview" : active}</h1></div>
+          </div>
+          <div className="flex items-center gap-3">
+            <div className="hidden md:flex items-center bg-slate-50 border rounded-xl px-3 py-2 w-64">
+              <Search size={16} className="text-slate-400"/>
+              <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search live records..." className="bg-transparent outline-none text-xs ml-2 w-full"/>
+            </div>
+            <button onClick={() => void load()} disabled={loading} className="p-2 rounded-xl border hover:bg-slate-50 disabled:opacity-50" title="Refresh data"><RefreshCw size={17} className={loading ? "animate-spin" : ""}/></button>
+          </div>
+        </header>
+
+        <div className="p-5 lg:p-9 max-w-[1500px] mx-auto">
+          <div className="flex flex-wrap justify-between items-center gap-3 mb-7">
+            <div><div className="text-sm text-slate-500">Live operational workspace</div><h2 className="text-2xl lg:text-3xl font-bold mt-1">{active}</h2><p className="text-sm text-slate-500 mt-1">Data shown here is retrieved from the SupplySphere API.</p></div>
+            <div className="flex items-center gap-2 text-xs text-slate-500"><Database size={15}/>{token ? "Authenticated session" : "Not authenticated"}</div>
+          </div>
+
+          {error && <div className="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-4 flex gap-3 text-sm text-amber-900"><AlertCircle size={18} className="shrink-0"/><span>{error}</span></div>}
+
+          {active === "Overview" && (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
+                {metrics.map(([label, value, Icon]) => (
+                  <div key={label} className="bg-white rounded-2xl border p-5 shadow-sm">
+                    <div className="flex justify-between"><span className="text-xs text-slate-500">{label}</span><span className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center"><Icon size={18}/></span></div>
+                    <div className="text-2xl font-bold mt-3">{format(value)}</div>
+                    <div className="text-[11px] text-slate-400 mt-2">Live database count</div>
+                  </div>
+                ))}
+              </div>
+              <section className="bg-white rounded-2xl border p-6 shadow-sm">
+                <h3 className="font-bold text-sm mb-2">Operational modules</h3>
+                <p className="text-xs text-slate-500 mb-5">Choose a module to view its current API records.</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {nav.slice(1).map(([name, Icon]) => (
+                    <button key={name} onClick={() => setActive(name)} className="flex items-center gap-3 border rounded-xl p-4 text-left hover:border-blue-400 hover:bg-blue-50/50">
+                      <Icon size={20} className="text-blue-600"/><span className="text-sm font-semibold">{name}</span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            </>
+          )}
+
+          {active === "Analytics" && (
+            <section className="bg-white rounded-2xl border p-6">
+              <h3 className="font-bold mb-2">Analytics summary</h3>
+              {dashboard ? <pre className="text-xs whitespace-pre-wrap break-words text-slate-600">{JSON.stringify(dashboard, null, 2)}</pre> : <p className="text-sm text-slate-500">No analytics data returned by the dashboard API.</p>}
+            </section>
+          )}
+
+          {active !== "Overview" && active !== "Analytics" && (
+            <section className="bg-white rounded-2xl border shadow-sm overflow-hidden">
+              <div className="p-5 border-b flex justify-between items-center">
+                <div><h3 className="font-bold text-sm">{active} records</h3><p className="text-xs text-slate-400 mt-1">Live API results · {filtered.length} records</p></div>
+                <span className="text-xs text-slate-500">{loading ? "Loading..." : "Up to date"}</span>
+              </div>
+              {loading ? <div className="p-10 text-center text-sm text-slate-500">Loading live records...</div>
+                : filtered.length === 0 ? <div className="p-10 text-center"><Database size={28} className="mx-auto text-slate-300 mb-3"/><div className="font-semibold text-sm">No records available</div><p className="text-xs text-slate-400 mt-1">The API returned no records for this module.</p></div>
+                : <div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead className="bg-slate-50 text-slate-500"><tr>{Object.keys(filtered[0]).map(key => <th key={key} className="px-4 py-3 font-semibold whitespace-nowrap">{key}</th>)}</tr></thead><tbody>{filtered.map((row, index) => <tr key={String(row.id || row.number || row.batchNo || index)} className="border-t hover:bg-slate-50">{Object.keys(filtered[0]).map(key => <td key={key} className="px-4 py-3 max-w-xs truncate">{format(row[key])}</td>)}</tr>)}</tbody></table></div>}
+            </section>
+          )}
+
+          <div className="mt-5 flex flex-wrap justify-between gap-2 text-[11px] text-slate-400">
+            <span>SupplySphere · Manufacturing operations</span><span>API: {health} · {loading ? "Syncing" : "Refresh available"}</span>
+          </div>
+        </div>
+      </main>
     </div>
-    <div className="grid grid-cols-1 xl:grid-cols-5 gap-5">
-     <section className="xl:col-span-3 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden"><div className="p-5 flex justify-between items-center"><div><h3 className="font-bold text-sm">Recent purchase orders</h3><p className="text-[11px] text-slate-400 mt-1">Latest procurement activity</p></div><button className="text-xs text-slate-500 flex items-center gap-1"><Filter size={14}/> Filter</button></div><div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead className="bg-slate-50 text-slate-400"><tr>{["Order ID","Supplier","Items","Quantity","Status"].map(x=><th key={x} className="font-semibold px-4 py-3">{x}</th>)}</tr></thead><tbody>{filtered.map((r,i)=><tr key={r[0]} className="border-t border-slate-100 hover:bg-slate-50"><td className="px-4 py-4 font-semibold text-blue-700 whitespace-nowrap">{r[0]}</td><td className="px-4 py-4 whitespace-nowrap">{r[1]}</td><td className="px-4 py-4 whitespace-nowrap text-slate-500">{r[2]}</td><td className="px-4 py-4 whitespace-nowrap">{r[3]}</td><td className="px-4 py-4"><span className={`px-2.5 py-1 rounded-full text-[10px] font-semibold whitespace-nowrap ${colors[r[5]]}`}>{r[4]}</span></td></tr>)}</tbody></table></div><div className="px-5 py-3 border-t border-slate-100 text-[11px] text-slate-400">Showing {filtered.length} illustrative template rows. Live API data is available in module views.</div></section>
-     <section className="xl:col-span-2 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm"><div className="flex justify-between items-center"><div><h3 className="font-bold text-sm">Production work orders</h3><p className="text-[11px] text-slate-400 mt-1">Live shop-floor progress preview</p></div><Factory size={19} className="text-slate-400"/></div><div className="mt-4 space-y-4">{jobs.map(j=><div key={j[0]}><div className="flex justify-between items-center"><div><div className="text-xs font-bold">{j[0]}</div><div className="text-[10px] text-slate-400 mt-1">{j[1]}</div></div><span className={`px-2 py-1 rounded-full text-[9px] font-semibold ${colors[j[4]]}`}>{j[3]}</span></div><div className="mt-2 h-1.5 rounded-full bg-slate-100"><div className="h-full rounded-full bg-blue-500" style={{width:j[2]}}/></div><div className="text-right text-[9px] text-slate-400 mt-1">{j[2]} complete</div></div>)}</div></section>
-    </div>
-    <div className="mt-5 grid grid-cols-1 md:grid-cols-3 gap-4"><div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 flex gap-3"><AlertTriangle className="text-amber-600 shrink-0" size={19}/><div><div className="text-xs font-bold text-amber-900">6 quality inspections pending</div><div className="text-[10px] text-amber-700 mt-1">Review batches awaiting disposition.</div></div></div><div className="rounded-2xl border border-blue-100 bg-blue-50 p-4 flex gap-3"><Clock3 className="text-blue-600 shrink-0" size={19}/><div><div className="text-xs font-bold text-blue-900">4 supplier deliveries due</div><div className="text-[10px] text-blue-700 mt-1">Expected within the next 48 hours.</div></div></div><div className="rounded-2xl border border-emerald-100 bg-emerald-50 p-4 flex gap-3"><RefreshCw className="text-emerald-600 shrink-0" size={19}/><div><div className="text-xs font-bold text-emerald-900">System health {api?.status==="ok"?"API connected":"API offline"}</div><div className="text-[10px] text-emerald-700 mt-1">API connectivity: {api?.status||"checking"}. {error}</div></div></div></div>
-    <footer className="text-[10px] text-slate-400 text-center mt-8">Â© 2026 SupplySphere Â· Procurement, Warehouse, Production & Quality Management</footer>
-   </div>
-  </main>
- </div>
+  );
 }
