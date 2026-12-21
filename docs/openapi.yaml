@@ -1,0 +1,64 @@
+openapi: 3.0.3
+info:
+  title: SupplySphere API
+  version: 1.0.0
+servers:
+  - url: http://localhost:4000
+paths:
+  /health:
+    get:
+      summary: API health
+      responses:
+        '200': {description: Service is healthy}
+  /ready:
+    get:
+      summary: API and database readiness
+      responses:
+        '200': {description: Ready}
+        '503': {description: Not ready}
+  /api/v1/auth/login:
+    post:
+      summary: Authenticate user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: {type: string, format: email}
+                password: {type: string, minLength: 8}
+      responses:
+        '200': {description: Access token}
+        '401': {description: Invalid credentials}
+  /api/v1/suppliers:
+    get:
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Supplier list}
+    post:
+      security: [{bearerAuth: []}]
+      responses:
+        '201': {description: Supplier created}
+  /api/v1/items:
+    get:
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Inventory items}
+  /api/v1/purchase-orders:
+    get:
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Purchase orders}
+  /api/v1/work-orders:
+    get:
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Work orders}
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

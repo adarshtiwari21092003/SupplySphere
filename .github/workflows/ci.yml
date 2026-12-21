@@ -1,0 +1,31 @@
+name: SupplySphere CI
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+jobs:
+  planning-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install -r services/planning/requirements.txt
+      - run: cd services/planning && pytest -q
+  api-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - run: cd apps/api && npm install
+      - run: cd apps/api && npx prisma generate
+      - run: cd apps/api && npm run build
+  web-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - run: cd apps/web && npm install
+      - run: cd apps/web && npm run build

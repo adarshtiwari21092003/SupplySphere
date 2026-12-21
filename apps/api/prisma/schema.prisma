@@ -1,0 +1,194 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  PROCUREMENT
+  WAREHOUSE
+  PRODUCTION
+  QUALITY
+  FINANCE
+  SUPPLIER
+}
+
+enum PurchaseStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  PART_RECEIVED
+  RECEIVED
+  CANCELLED
+}
+
+enum WorkOrderStatus {
+  PLANNED
+  RELEASED
+  IN_PROGRESS
+  QUALITY_HOLD
+  COMPLETED
+  CANCELLED
+}
+
+enum QualityStatus {
+  PENDING
+  PASSED
+  FAILED
+  ON_HOLD
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         Role     @default(WAREHOUSE)
+  plantId      String?
+  createdAt    DateTime @default(now())
+}
+
+model Supplier {
+  id             String         @id @default(cuid())
+  code           String         @unique
+  name           String
+  email          String?
+  leadTimeDays   Int            @default(7)
+  active         Boolean        @default(true)
+  purchaseOrders PurchaseOrder[]
+  createdAt      DateTime       @default(now())
+}
+
+model Item {
+  id          String        @id @default(cuid())
+  sku         String        @unique
+  name        String
+  unit        String        @default("EA")
+  reorderPoint Float       @default(0)
+  stock       Float         @default(0)
+  ledger      StockLedger[]
+}
+
+model Warehouse {
+  id   String @id @default(cuid())
+  code String @unique
+  name String
+  bins Bin[]
+}
+
+model Bin {
+  id          String    @id @default(cuid())
+  code        String
+  warehouseId String
+  warehouse   Warehouse @relation(fields: [warehouseId], references: [id])
+  @@unique([warehouseId, code])
+}
+
+model PurchaseOrder {
+  id         String         @id @default(cuid())
+  number     String         @unique
+  supplierId String
+  supplier   Supplier       @relation(fields: [supplierId], references: [id])
+  status     PurchaseStatus @default(DRAFT)
+  expectedAt DateTime?
+  lines      PurchaseLine[]
+  createdAt  DateTime       @default(now())
+}
+
+model PurchaseLine {
+  id              String       @id @default(cuid())
+  purchaseOrderId String
+  itemId          String
+  quantity        Float
+  received        Float        @default(0)
+  purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+}
+
+model GoodsReceipt {
+  id              String   @id @default(cuid())
+  receiptNo       String   @unique
+  purchaseOrderId String
+  idempotencyKey  String   @unique
+  receivedAt      DateTime @default(now())
+}
+
+model StockLedger {
+  id           String   @id @default(cuid())
+  itemId       String
+  item         Item     @relation(fields: [itemId], references: [id])
+  warehouseId  String
+  quantityDelta Float
+  reason       String
+  reference    String?
+  createdAt    DateTime @default(now())
+  @@index([itemId, createdAt])
+}
+
+model Bom {
+  id         String  @id @default(cuid())
+  code       String  @unique
+  productSku String
+  version    Int     @default(1)
+  components Json
+  active     Boolean @default(true)
+}
+
+model WorkOrder {
+  id         String          @id @default(cuid())
+  number     String          @unique
+  productSku String
+  quantity   Float
+  status     WorkOrderStatus @default(PLANNED)
+  bomId      String?
+  createdAt  DateTime        @default(now())
+}
+
+model MaterialReservation {
+  id          String   @id @default(cuid())
+  workOrderId String
+  itemId      String
+  quantity    Float
+  status      String   @default("RESERVED")
+  createdAt   DateTime @default(now())
+}
+
+model ProductionBatch {
+  id          String   @id @default(cuid())
+  batchNo     String   @unique
+  workOrderId String
+  producedQty Float
+  createdAt   DateTime @default(now())
+}
+
+model QualityInspection {
+  id          String       @id @default(cuid())
+  batchId     String
+  inspectorId String?
+  status      QualityStatus @default(PENDING)
+  notes       String?
+  inspectedAt DateTime     @default(now())
+}
+
+model Dispatch {
+  id          String   @id @default(cuid())
+  dispatchNo  String   @unique
+  batchId     String
+  destination String
+  status      String   @default("READY")
+  trackingRef String?
+  createdAt   DateTime @default(now())
+}
+
+model AuditEvent {
+  id         String   @id @default(cuid())
+  actorId    String?
+  action     String
+  entityType String
+  entityId   String
+  details    Json?
+  createdAt  DateTime @default(now())
+}
