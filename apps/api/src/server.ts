@@ -10,7 +10,10 @@ import { z } from "zod";
 
 const app = express();
 const db = new PrismaClient();
-const secret = process.env.JWT_SECRET || "unsafe-local-only-secret-change-me";
+const secret = process.env.JWT_SECRET || (process.env.NODE_ENV === "production" ? "" : "unsafe-local-only-secret-change-me");
+if (process.env.NODE_ENV === "production" && secret.length < 32) {
+  throw new Error("JWT_SECRET must be at least 32 characters in production");
+}
 app.use(helmet());
 app.use(cors({origin: process.env.WEB_ORIGIN || "http://localhost:3000"}));
 app.use(express.json({limit:"1mb"}));
@@ -19,7 +22,21 @@ type AuthRequest = express.Request & { user?: {id:string;role:Role} };
 const auth = (req:AuthRequest,res:express.Response,next:express.NextFunction) => {
   const token = req.headers.authorization?.replace(/^Bearer\s+/,"");
   if (!token) return res.status(401).json({error:"Authentication required"});
-  try { req.user = jwt.verify(token,secret) as any; next(); } catch { return res.status(401).json({error:"Invalid or expired token"}); }
+  try {
+    const payload = jwt.verify(token, secret, { algorithms: ["HS256"] });
+    if (
+      typeof payload !== "object" ||
+      !payload ||
+      typeof payload.id !== "string" ||
+      !Object.values(Role).includes(payload.role as Role)
+    ) {
+      return res.status(401).json({ error: "Invalid token claims" });
+    }
+    req.user = { id: payload.id, role: payload.role as Role };
+    next();
+  } catch {
+    return res.status(401).json({ error: "Invalid or expired token" });
+  }
 };
 const allow = (...roles:Role[]) => (req:AuthRequest,res:express.Response,next:express.NextFunction) => {
   if (!req.user || !roles.includes(req.user.role)) return res.status(403).json({error:"Insufficient permissions"});
